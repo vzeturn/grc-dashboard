@@ -17,7 +17,7 @@ if [ ! -e $W/.base ]; then
   chroot $R apt-get -y dist-upgrade
   chroot $R apt-get install -y --no-install-recommends linux-image-virtual initramfs-tools casper systemd-sysv udev dbus kmod \
     grub2-common grub-pc-bin grub-efi-amd64-bin grub-common parted dosfstools e2fsprogs squashfs-tools openssl netplan.io systemd-timesyncd \
-    iproute2 iputils-ping nftables sudo tzdata less nano ca-certificates
+    iproute2 iputils-ping systemd-resolved nftables sudo tzdata less nano ca-certificates
   # display, storage and network drivers for the common hypervisors
   chroot $R sh -c 'apt-get install -y --no-install-recommends linux-modules-extra-$(ls /lib/modules | tail -1)'
   cleanup
@@ -29,18 +29,22 @@ install -m755 $F/grc-install $F/grc-cert $F/grc-reset-admin $R/usr/local/sbin/
 install -m644 $F/grc.service $F/grc-cert.service $F/grc-backup.service $F/grc-backup.timer $F/grc-installer.service $R/etc/systemd/system/
 install -m755 $F/nftables.conf $R/etc/nftables.conf
 chroot $R id grc >/dev/null 2>&1 || chroot $R useradd --system --home-dir /var/lib/grc --shell /usr/sbin/nologin grc
-chroot $R systemctl enable grc-cert.service grc.service grc-backup.timer grc-installer.service nftables.service systemd-networkd.service systemd-timesyncd.service
+chroot $R systemctl enable grc-cert.service grc.service grc-backup.timer grc-installer.service nftables.service systemd-networkd.service systemd-resolved.service systemd-timesyncd.service
 ln -sf /usr/share/zoneinfo/Asia/Ho_Chi_Minh $R/etc/localtime; echo Asia/Ho_Chi_Minh > $R/etc/timezone
 echo grc > $R/etc/hostname
 printf 'GRC Risk Dashboard   -   https://\\4/\nConsole user: grcadmin   (reset web password: sudo grc-reset-admin)\n\n' > $R/etc/issue
 chroot $R apt-get clean
+# nothing from the build host may end up in the image
+ln -sfn ../run/systemd/resolve/stub-resolv.conf "${R:?}/etc/resolv.conf"
+: > "${R:?}/etc/machine-id"
+find "${R:?}/var/log" -type f -exec truncate -s 0 {} +
 
 # A fresh image directory on every run
 I=$(mktemp -d /var/tmp/grc-iso/image.XXXXXX); chmod 755 "$I"
 mkdir -p "$I/casper" "$I/boot/grub"
 cp $R/boot/vmlinuz-* "$I/casper/vmlinuz"
 cp $R/boot/initrd.img-* "$I/casper/initrd"
-mksquashfs $R "$I/casper/filesystem.squashfs" -comp xz -noappend -quiet -no-progress -wildcards -e 'boot/initrd.img-*' 'var/lib/apt/lists/*' 'var/cache/apt/*.bin' 'tmp/*'
+mksquashfs $R "$I/casper/filesystem.squashfs" -comp xz -noappend -quiet -no-progress -wildcards -e 'boot/initrd.img-*' 'var/lib/apt/lists/*' 'var/cache/apt/*.bin' 'tmp/*' 'etc/.resolv.conf.systemd-resolved.bak'
 cat > "$I/boot/grub/grub.cfg" <<'G'
 set default=0
 set timeout=5
