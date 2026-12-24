@@ -44,7 +44,7 @@ I=$(mktemp -d /var/tmp/grc-iso/image.XXXXXX); chmod 755 "$I"
 mkdir -p "$I/casper" "$I/boot/grub"
 cp $R/boot/vmlinuz-* "$I/casper/vmlinuz"
 cp $R/boot/initrd.img-* "$I/casper/initrd"
-mksquashfs $R "$I/casper/filesystem.squashfs" -comp xz -noappend -quiet -no-progress -wildcards -e 'boot/initrd.img-*' 'var/lib/apt/lists/*' 'var/cache/apt/*.bin' 'tmp/*' 'etc/.resolv.conf.systemd-resolved.bak'
+mksquashfs $R "$I/casper/filesystem.squashfs" -comp xz -noappend -quiet -no-progress -wildcards -e 'boot/initrd.img-*' 'var/lib/apt/lists/*' 'var/cache/apt/*.bin' 'tmp/*' 'etc/.resolv.conf.systemd-resolved.bak' 'run/*'
 cat > "$I/boot/grub/grub.cfg" <<'G'
 set default=0
 set timeout=5
