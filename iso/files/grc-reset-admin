@@ -1,0 +1,5 @@
+#!/bin/bash
+# Reset (or create) a web administrator from the VM console
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+read -rsp "New password for web user '${1:-admin}' (12+ characters): " P; echo
+printf '%s\n' "$P" | runuser -u grc -- env GRC_DB=/var/lib/grc/grc.db /usr/local/bin/grc set-admin "${1:-admin}" && echo Done.

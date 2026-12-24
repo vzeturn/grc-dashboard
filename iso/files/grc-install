@@ -1,0 +1,129 @@
+#!/bin/bash
+# Interactive installer started by the live ISO. Erases one disk.
+export LC_ALL=C
+dmesg -n 1
+printf '\033c'
+say() { printf '%s\n' "$*"; }
+ask() { local v; read -rp "$1 ${2:+[$2] }" v; printf '%s' "${v:-$2}"; }
+die() { say ""; say "INSTALL FAILED: $*"; say "Log: /tmp/install.log. A shell is open; type 'reboot' to start again."; exec bash; }
+valid_ip() { [[ $1 =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1; local o IFS=.; for o in $1; do ((10#$o <= 255)) || return 1; done; }
+secret() { # secret <prompt> ; result in $SECRET
+  local a b
+  while true; do
+    read -rsp "$1 (12+ characters): " a; echo
+    [ ${#a} -ge 12 ] || { say "Too short."; continue; }
+    read -rsp "Repeat: " b; echo
+    [ "$a" = "$b" ] && { SECRET=$a; return; }
+    say "They do not match."
+  done
+}
+
+say ""
+say "=============================================="
+say "   GRC Risk Dashboard - installer"
+say "=============================================="
+udevadm settle
+mapfile -t DISKS < <(lsblk -dpno NAME,TYPE,RO,RM | awk '$2=="disk" && $3==0 && $4==0 && $1 !~ /(zram|ram|fd)/ {print $1}')
+[ ${#DISKS[@]} -gt 0 ] || die "no disk found. Add a virtual disk of 10 GB or more."
+say ""; say "Disks:"
+for i in "${!DISKS[@]}"; do say "  $((i+1))) $(lsblk -dno NAME,SIZE,MODEL "${DISKS[$i]}")"; done
+while true; do
+  n=$(ask "Install to disk number" 1)
+  [[ $n =~ ^[0-9]+$ ]] && ((n>=1 && n<=${#DISKS[@]})) || continue
+  DISK=${DISKS[$((n-1))]}
+  [ "$(blockdev --getsize64 "$DISK")" -ge $((8*1024*1024*1024)) ] && break
+  say "The disk must be at least 8 GB."
+done
+
+while true; do
+  HOST=$(ask "Server name" grc)
+  [[ $HOST =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,62})$ ]] && break
+  say "Letters, digits and dashes only."
+done
+
+say ""; say "Network:  1) Static IP (recommended)   2) DHCP"
+NET=$(ask "Choose" 1)
+IP=""; PREFIX=""; GW=""; DNS=""
+if [ "$NET" != 2 ]; then
+  while true; do IP=$(ask "IP address (e.g. 192.168.1.50)"); valid_ip "$IP" && break; say "Not a valid IPv4 address."; done
+  while true; do PREFIX=$(ask "Prefix length (24 = 255.255.255.0)" 24); [[ $PREFIX =~ ^[0-9]+$ ]] && ((PREFIX>=8 && PREFIX<=30)) && break; done
+  while true; do GW=$(ask "Gateway (empty = none)"); [ -z "$GW" ] && break; valid_ip "$GW" && break; done
+  while true; do DNS=$(ask "DNS server (empty = none)"); [ -z "$DNS" ] && break; valid_ip "$DNS" && break; done
+fi
+
+say ""; say "Web administrator: user name 'admin'"
+secret "Web admin password"; WEBPW=$SECRET
+say ""; say "VM console maintenance account: user name 'grcadmin'"
+secret "Console password"; OSPW=$SECRET
+
+say ""; say "ALL DATA ON $DISK WILL BE ERASED."
+[ "$(ask "Type ERASE to continue")" = ERASE ] || { say "Cancelled."; sleep 3; systemctl reboot; exit 0; }
+
+exec 3>&1
+step() { say "$*" >&3; }
+exec >/tmp/install.log 2>&1
+set -Eeuo pipefail
+trap 'exec >&3 2>&3; tail -20 /tmp/install.log; die "step failed at line $LINENO"' ERR
+
+step "[1/5] Partitioning $DISK"
+wipefs -a "$DISK"
+parted -s "$DISK" mklabel gpt mkpart bios 1MiB 3MiB set 1 bios_grub on mkpart esp fat32 3MiB 515MiB set 2 esp on mkpart root ext4 515MiB 100%
+udevadm settle
+P=$DISK; [[ $DISK =~ [0-9]$ ]] && P=${DISK}p
+mkfs.vfat -F32 -n ESP "${P}2"
+mkfs.ext4 -F -L grcroot "${P}3"
+mount "${P}3" /mnt
+mkdir -p /mnt/boot/efi
+mount "${P}2" /mnt/boot/efi
+
+step "[2/5] Copying the system (a few minutes)"
+SQ=$(find /cdrom /run/live/medium -name filesystem.squashfs 2>/dev/null | head -1 || true)
+unsquashfs -f -n -d /mnt "$SQ"
+
+step "[3/5] Configuring"
+for d in dev proc sys run; do mount --rbind /$d /mnt/$d; mount --make-rslave /mnt/$d; done
+cat > /mnt/etc/fstab <<F
+UUID=$(blkid -s UUID -o value "${P}3") / ext4 defaults,errors=remount-ro 0 1
+UUID=$(blkid -s UUID -o value "${P}2") /boot/efi vfat umask=0077 0 1
+F
+echo "$HOST" > /mnt/etc/hostname
+printf '127.0.0.1 localhost\n127.0.1.1 %s\n::1 localhost ip6-localhost\n' "$HOST" > /mnt/etc/hosts
+{
+  printf 'network:\n  version: 2\n  renderer: networkd\n  ethernets:\n    lan:\n      match: {name: "e*"}\n'
+  if [ -n "$IP" ]; then
+    printf '      dhcp4: false\n      addresses: [%s/%s]\n' "$IP" "$PREFIX"
+    [ -z "$GW" ] || printf '      routes: [{to: default, via: %s}]\n' "$GW"
+    [ -z "$DNS" ] || printf '      nameservers: {addresses: [%s]}\n' "$DNS"
+  else
+    printf '      dhcp4: true\n'
+  fi
+} > /mnt/etc/netplan/01-grc.yaml
+chmod 600 /mnt/etc/netplan/01-grc.yaml
+mkdir -p /mnt/etc/grc
+[ -z "$IP" ] || echo "$IP" > /mnt/etc/grc/static-ip
+: > /mnt/etc/machine-id
+chroot /mnt useradd -m -s /bin/bash -G sudo grcadmin
+printf 'grcadmin:%s\n' "$OSPW" | chroot /mnt chpasswd
+install -d -m 750 /mnt/var/lib/grc
+chroot /mnt chown grc:grc /var/lib/grc
+printf '%s\n' "$WEBPW" | chroot /mnt runuser -u grc -- env GRC_DB=/var/lib/grc/grc.db /usr/local/bin/grc set-admin admin
+rm -f /mnt/etc/systemd/system/multi-user.target.wants/grc-installer.service
+
+step "[4/5] Making the disk bootable"
+chroot /mnt dpkg --purge casper
+chroot /mnt update-initramfs -c -k all
+chroot /mnt grub-install --target=i386-pc "$DISK"
+chroot /mnt grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable --no-nvram
+chroot /mnt update-grub
+
+step "[5/5] Finishing"
+sync
+umount -R /mnt || umount -l /mnt
+exec >&3 2>&3
+trap - ERR; set +e
+say ""
+say "INSTALLATION COMPLETE."
+if [ -n "$IP" ]; then say "Open:  https://$IP/   (user: admin)"; else say "The VM console will show the address after reboot.  (user: admin)"; fi
+say "Remove the ISO from the VM, then press Enter to reboot."
+read -r _
+systemctl reboot

@@ -1,0 +1,12 @@
+#!/bin/sh
+# Self-signed certificate. To use a company certificate, replace cert.pem and key.pem.
+set -eu
+D=/etc/grc/tls
+[ -s $D/cert.pem ] && exit 0
+mkdir -p $D
+NAME=$(hostname)
+SAN="DNS:$NAME"
+IP=$(cat /etc/grc/static-ip 2>/dev/null || true)
+[ -n "$IP" ] && SAN="$SAN,IP:$IP"
+openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj "/CN=$NAME" -addext "subjectAltName=$SAN" -addext "extendedKeyUsage=serverAuth" -keyout $D/key.pem -out $D/cert.pem 2>/dev/null
+chown root:grc $D/key.pem && chmod 640 $D/key.pem && chmod 644 $D/cert.pem

@@ -1,0 +1,18 @@
+[Unit]
+Description=GRC installer
+ConditionKernelCommandLine=boot=casper
+After=multi-user.target systemd-user-sessions.service
+Conflicts=getty@tty1.service serial-getty@ttyS0.service
+After=getty@tty1.service serial-getty@ttyS0.service
+
+[Service]
+Type=idle
+ExecStart=/usr/local/sbin/grc-install
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console
+TTYReset=yes
+
+[Install]
+WantedBy=multi-user.target

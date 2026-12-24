@@ -1,0 +1,9 @@
+[Unit]
+Description=GRC database backup
+
+[Service]
+Type=oneshot
+User=grc
+UMask=0077
+Environment=GRC_DB=/var/lib/grc/grc.db
+ExecStart=/usr/local/bin/grc backup /var/lib/grc/backups

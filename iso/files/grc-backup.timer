@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily GRC backup
+ConditionKernelCommandLine=!boot=casper
+
+[Timer]
+OnCalendar=*-*-* 23:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

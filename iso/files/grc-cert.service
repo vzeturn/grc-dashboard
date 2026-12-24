@@ -1,0 +1,10 @@
+[Unit]
+Description=Create the GRC TLS certificate if missing
+ConditionKernelCommandLine=!boot=casper
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/grc-cert
+
+[Install]
+WantedBy=multi-user.target
