@@ -46,11 +46,11 @@ Names of files and versions: [RELEASE-NAMING.md](https://github.com/vzeturn/kuma
 another machine, attach a second virtual disk (`lsblk` shows its name; the first line erases it):
 
     sudo mkfs.ext4 -L grcbackup /dev/sdX
-    sudo mount LABEL=grcbackup /mnt
-    sudo sh -c "cp /var/lib/grc/backups/*.db /mnt/ && ls -l /mnt && umount /mnt"
+    sudo mount LABEL=grcbackup /mnt && sudo sh -c "cp /var/lib/grc/backups/*.db /mnt/ && ls -l /mnt && umount /mnt"
 
 **Restore** one of them; put its name in the first line. If the file is missing, nothing is changed. The present data is not
-deleted but kept in a folder `before-...`, whose name the last line shows:
+deleted but kept in a folder `before-...`, whose name the last line shows. If the disk is full, nothing is changed either; remove
+`/var/lib/grc/restore.db` then:
 
     file=/var/lib/grc/backups/grc-YYYYMMDD-HHMMSS.db
     old=/var/lib/grc/before-$(date +%s)

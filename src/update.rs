@@ -71,8 +71,9 @@ fn swap(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The program comes last, so that an interruption here is not taken for a finished update.
 fn put_back(root: &Path) -> Result<()> {
-    for (name, folder, _) in FILES {
+    for (name, folder, _) in FILES.iter().rev() {
         let to = root.join(folder).join(name);
         if beside(&to, "previous").exists() { fs::rename(beside(&to, "previous"), to)?; }
     }

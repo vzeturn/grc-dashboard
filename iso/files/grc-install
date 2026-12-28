@@ -119,6 +119,7 @@ chroot /mnt update-grub
 step "[5/5] Finishing"
 sync
 umount -R /mnt || umount -l /mnt
+sync
 exec >&3 2>&3
 trap - ERR; set +e
 say ""
