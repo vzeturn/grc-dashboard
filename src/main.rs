@@ -1,5 +1,6 @@
 mod db;
 mod excel;
+mod update;
 
 use anyhow::{bail, Context, Result};
 use argon2::{password_hash::PasswordHash, Argon2, PasswordHasher, PasswordVerifier};
@@ -18,6 +19,8 @@ use serde_json::{json, Value};
 use std::{collections::HashMap, sync::{Arc, Mutex}};
 
 type Db = Arc<Mutex<Connection>>;
+/// The same words as on the ISO, the boot menu and the console.
+const PRODUCT: &str = concat!("grc-dashboard ", env!("CARGO_PKG_VERSION"));
 const SESSION_SECS: i64 = 8 * 3600;
 
 struct Fail(StatusCode, String);
@@ -273,10 +276,12 @@ async fn guard(req: Request, next: Next) -> Response {
     r
 }
 
+fn page() -> String { include_str!("../static/index.html").replace("{{product}}", PRODUCT) }
+
 fn app(d: Db) -> Router {
     let file = |t: &'static str, body: &'static str| get(move || async move { ([(header::CONTENT_TYPE, t)], body) });
     Router::new()
-        .route("/", file("text/html; charset=utf-8", include_str!("../static/index.html")))
+        .route("/", get(|| async { ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], page()) }))
         .route("/app.js", file("text/javascript; charset=utf-8", include_str!("../static/app.js")))
         .route("/app.css", file("text/css; charset=utf-8", include_str!("../static/app.css")))
         .route("/api/login", post(login))
@@ -327,7 +332,8 @@ async fn main() -> Result<()> {
         }
         "backup" => println!("{}", backup(&db::open(&path)?, arg(1)?, 30)?),
         "template" => std::fs::write(arg(1)?, excel::workbook(None)?)?,
-        "version" => println!("grc {} (SQLite {})", env!("CARGO_PKG_VERSION"), rusqlite::version()),
+        "update" => update::run()?,
+        "version" => println!("{PRODUCT} (SQLite {})", rusqlite::version()),
         "serve" => {
             let router = app(Arc::new(Mutex::new(db::open(&path)?)));
             let listen: std::net::SocketAddr = env("GRC_LISTEN", "127.0.0.1:8080").parse()?;
@@ -349,4 +355,12 @@ async fn main() -> Result<()> {
         other => bail!("unknown command {other}"),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_page_names_product_and_version() {
+        assert!(super::page().contains(concat!("<footer>grc-dashboard ", env!("CARGO_PKG_VERSION"), "</footer>")));
+    }
 }

@@ -1,7 +1,10 @@
 #!/bin/bash
-# Build GRC-Installer.iso. Run as root on Ubuntu 24.04 after `cargo build --release`.
+# Builds grc-dashboard-<version>-amd64.iso and its parts list: iso/build.sh <output folder>
+# Run as root on Ubuntu 24.04 after the commands in README, "Build". Names: docs/RELEASE-NAMING.md in vzeturn/kuma-dash.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); W=/var/tmp/grc-iso; R=/var/tmp/grc-iso/root; I=/var/tmp/grc-iso/image; F=$HERE/files
+DIST=$(realpath "$1"); CI=$HERE/../ci/target/debug/appliance-ci
+NAME=grc-dashboard; VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' "$HERE/../Cargo.toml" | head -n 1); ISO=$DIST/$NAME-$VERSION-amd64.iso
 MIRROR=http://archive.ubuntu.com/ubuntu
 cleanup() { for m in dev proc sys; do mountpoint -q "${R:?}/$m" && umount -R "${R:?}/$m"; done; true; }
 trap cleanup EXIT
@@ -31,13 +34,23 @@ install -m755 $F/nftables.conf $R/etc/nftables.conf
 chroot $R id grc >/dev/null 2>&1 || chroot $R useradd --system --home-dir /var/lib/grc --shell /usr/sbin/nologin grc
 chroot $R systemctl enable grc-cert.service grc.service grc-backup.timer grc-installer.service nftables.service systemd-networkd.service systemd-resolved.service systemd-timesyncd.service
 ln -sf /usr/share/zoneinfo/Asia/Ho_Chi_Minh $R/etc/localtime; echo Asia/Ho_Chi_Minh > $R/etc/timezone
-echo grc > $R/etc/hostname
-printf 'GRC Risk Dashboard   -   https://\\4/\nConsole user: grcadmin   (reset web password: sudo grc-reset-admin)\n\n' > $R/etc/issue
+echo "$NAME" > $R/etc/hostname
+mkdir -p "$R/usr/share/doc/$NAME" "$R/etc/default"
+"$CI" notices "$DIST/cargo.json" > "$R/usr/share/doc/$NAME/THIRD-PARTY-NOTICES.txt"
+"$CI" list "$R" "$NAME" "$VERSION" "$DIST/cargo.json" > "$DIST/$NAME-$VERSION-amd64.cdx.json"
+echo "GRUB_DISTRIBUTOR=\"$NAME $VERSION\"" > "$R/etc/default/grub"
+# Without these the installer finds no disk or network on that hypervisor.
+for driver in vmxnet3 vmw_pvscsi mptspi e1000 e1000e hv_netvsc hv_storvsc virtio_net virtio_blk virtio_scsi ahci nvme; do
+  chroot $R modinfo -k "$(ls $R/lib/modules)" "$driver" > /dev/null || { echo "Driver $driver is missing in the image" >&2; exit 1; }
+done
+printf '%s   -   https://\\4/\nConsole user: grcadmin   (reset web password: sudo grc-reset-admin)\n\n' "$NAME $VERSION" > $R/etc/issue
 chroot $R apt-get clean
 # nothing from the build host may end up in the image
 ln -sfn ../run/systemd/resolve/stub-resolv.conf "${R:?}/etc/resolv.conf"
-: > "${R:?}/etc/machine-id"
-find "${R:?}/var/log" -type f -exec truncate -s 0 {} +
+# Nothing that must be unique per machine may be in the image: with the same id two machines get the same address from DHCP.
+rm -f "${R:?}/var/lib/dbus/machine-id" "$R/var/lib/systemd/random-seed"
+: > "$R/etc/machine-id"
+find "$R/var/log" -type f -exec truncate -s 0 {} +
 
 # A fresh image directory on every run
 I=$(mktemp -d /var/tmp/grc-iso/image.XXXXXX); chmod 755 "$I"
@@ -45,17 +58,22 @@ mkdir -p "$I/casper" "$I/boot/grub"
 cp $R/boot/vmlinuz-* "$I/casper/vmlinuz"
 cp $R/boot/initrd.img-* "$I/casper/initrd"
 mksquashfs $R "$I/casper/filesystem.squashfs" -comp xz -noappend -quiet -no-progress -wildcards -e 'boot/initrd.img-*' 'var/lib/apt/lists/*' 'var/cache/apt/*.bin' 'tmp/*' 'etc/.resolv.conf.systemd-resolved.bak' 'run/*'
-cat > "$I/boot/grub/grub.cfg" <<'G'
+# An installed machine is updated from here: sudo mount /dev/sr0 /mnt && sudo /mnt/update/grc update
+mkdir "$I/update"
+cp $R/usr/local/bin/grc $F/grc-cert $F/grc-reset-admin $F/grc.service $F/grc-cert.service $F/grc-backup.service $F/grc-backup.timer "$I/update/"
+chmod 755 "$I"/update/{grc,grc-cert,grc-reset-admin}
+(cd "$I/update" && sha256sum -- * > /var/tmp/grc-iso/sums && mv /var/tmp/grc-iso/sums SHA256SUMS)
+sed "s/@PRODUCT@/$NAME $VERSION/" > "$I/boot/grub/grub.cfg" <<'G'
 set default=0
 set timeout=5
-menuentry "Install GRC Risk Dashboard (ERASES THE CHOSEN DISK)" {
+menuentry "Install @PRODUCT@ (ERASES THE CHOSEN DISK)" {
   linux /casper/vmlinuz boot=casper quiet noprompt fsck.mode=skip ---
   initrd /casper/initrd
 }
-menuentry "Install - serial console (ttyS0)" {
+menuentry "Install @PRODUCT@ - serial console (ttyS0)" {
   linux /casper/vmlinuz boot=casper quiet noprompt fsck.mode=skip console=tty0 console=ttyS0,115200 ---
   initrd /casper/initrd
 }
 G
-grub-mkrescue -o $W/GRC-Installer.iso "$I" -- -volid GRC_INSTALL
-ls -lh $W/GRC-Installer.iso
+grub-mkrescue -o "$ISO" "$I" -- -volid "$NAME-$VERSION"
+ls -lh "$ISO"

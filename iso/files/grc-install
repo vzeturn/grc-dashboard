@@ -20,7 +20,7 @@ secret() { # secret <prompt> ; result in $SECRET
 
 say ""
 say "=============================================="
-say "   GRC Risk Dashboard - installer"
+say "   $(head -n 1 /etc/issue | cut -d ' ' -f 1,2): installation"
 say "=============================================="
 udevadm settle
 mapfile -t DISKS < <(lsblk -dpno NAME,TYPE,RO,RM | awk '$2=="disk" && $3==0 && $4==0 && $1 !~ /(zram|ram|fd)/ {print $1}')
@@ -36,7 +36,7 @@ while true; do
 done
 
 while true; do
-  HOST=$(ask "Server name" grc)
+  HOST=$(ask "Server name" grc-dashboard)
   [[ $HOST =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,62})$ ]] && break
   say "Letters, digits and dashes only."
 done
@@ -119,6 +119,7 @@ chroot /mnt update-grub
 step "[5/5] Finishing"
 sync
 umount -R /mnt || umount -l /mnt
+sync
 exec >&3 2>&3
 trap - ERR; set +e
 say ""
@@ -126,4 +127,5 @@ say "INSTALLATION COMPLETE."
 if [ -n "$IP" ]; then say "Open:  https://$IP/   (user: admin)"; else say "The VM console will show the address after reboot.  (user: admin)"; fi
 say "Remove the ISO from the VM, then press Enter to reboot."
 read -r _
-systemctl reboot
+# The ISO is gone now, so no program can be started; the disk is written and unmounted.
+echo b > /proc/sysrq-trigger

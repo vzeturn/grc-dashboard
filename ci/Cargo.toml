@@ -1,0 +1,11 @@
+[package]
+name = "appliance-ci"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde_json = "1"
+
+# Apart from the product: its libraries and versions do not mix with this tool.
+[workspace]
