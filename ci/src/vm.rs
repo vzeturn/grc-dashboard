@@ -60,14 +60,19 @@ pub fn until(what: &str, seconds: u64, mut check: impl FnMut() -> Res<bool>) -> 
     }
 }
 
-/// Pixels of a letter (16 rows of 8) and the letter, from the source of the kernel; the BIOS draws the same ones.
+/// Pixels of a letter (16 rows of 8) and the letter: those of the kernel, and those of the graphics card for BIOS machines.
 fn font() -> Res<HashMap<u128, char>> {
     let source = run("gh", &["api", "-H", "Accept: application/vnd.github.raw", "repos/torvalds/linux/contents/lib/fonts/font_8x16.c?ref=v6.8"])?;
-    let raw: Vec<u8> = source.lines().filter_map(|l| u8::from_str_radix(l.strip_prefix("\t0x")?.get(..2)?, 16).ok()).collect();
+    let mut raw: Vec<u8> = source.lines().filter_map(|l| u8::from_str_radix(l.strip_prefix("\t0x")?.get(..2)?, 16).ok()).collect();
     if raw.len() != 4096 {
         return Err(format!("{} bytes of letters instead of 4096", raw.len()).into());
     }
-    (32..127usize).map(|c| Ok((u128::from_be_bytes(raw[c * 16..c * 16 + 16].try_into()?), c as u8 as char))).collect()
+    let card = read("/usr/share/seabios/vgabios-stdvga.bin")?;
+    let second_letter = [0, 0, 0x7e, 0x81, 0xa5, 0x81, 0x81, 0xbd, 0x99, 0x81, 0x81, 0x7e, 0, 0, 0, 0];
+    let start = card.windows(16).position(|w| w == second_letter).ok_or("no letters in the graphics card")? - 16;
+    raw.extend(&card[start..start + 4096]);
+    let letters = (0..512usize).filter(|c| (32..127).contains(&(c % 256)));
+    letters.map(|c| Ok((u128::from_be_bytes(raw[c * 16..c * 16 + 16].try_into()?), (c % 256) as u8 as char))).collect()
 }
 
 impl Vm {
@@ -118,6 +123,14 @@ impl Vm {
             if answer.get("return").is_some() { return Ok(()) }
             if answer.get("error").is_some() { return Err(line.into()) }
         }
+    }
+
+    pub fn remove_iso(&mut self) -> Res<()> {
+        self.command("eject", json!({"device": "cd", "force": true}))
+    }
+
+    pub fn insert_iso(&mut self, iso: &str) -> Res<()> {
+        self.command("blockdev-change-medium", json!({"device": "cd", "filename": iso, "format": "raw", "force": true}))
     }
 
     /// The text on the screen, line by line.

@@ -126,4 +126,5 @@ say "INSTALLATION COMPLETE."
 if [ -n "$IP" ]; then say "Open:  https://$IP/   (user: admin)"; else say "The VM console will show the address after reboot.  (user: admin)"; fi
 say "Remove the ISO from the VM, then press Enter to reboot."
 read -r _
-systemctl reboot
+# The ISO is gone now, so no program can be started; the disk is written and unmounted.
+echo b > /proc/sysrq-trigger

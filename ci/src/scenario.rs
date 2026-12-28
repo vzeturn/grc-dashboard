@@ -33,6 +33,7 @@ pub fn run(release: &str, firmware: &str, folder: &str) -> Res<()> {
     vm.answer("Type ERASE", "ERASE")?;
     vm.wait("INSTALLATION COMPLETE", 900)?;
     vm.picture("installer-finished")?;
+    vm.remove_iso()?;
     vm.answer("press Enter to reboot", "")?;
 
     vm.wait("Console user: grcadmin", 240)?; // the banner of the installed machine, not the end of the installer
@@ -76,8 +77,10 @@ pub fn run(release: &str, firmware: &str, folder: &str) -> Res<()> {
     console(&mut vm, 5, &documented("Undo")?.replace("before-NUMBER", folder_name))?;
     until("the restore is undone", 60, || expect(&cookies, &["First risk", "Second risk"]).map(|()| true))?;
 
+    vm.insert_iso(&iso)?;
     console(&mut vm, 6, &documented("Update")?)?;
     vm.picture("updated-from-iso")?;
+    vm.remove_iso()?;
     until("the update kept data and session", 60, || expect(&cookies, &["First risk", "Second risk"]).map(|()| true))?;
 
     vm.type_text("sudo reboot\n")?;
