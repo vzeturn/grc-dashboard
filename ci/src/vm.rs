@@ -90,13 +90,13 @@ impl Vm {
             // As on Proxmox and KVM.
             args += " -machine q35 -device virtio-blk-pci,drive=disk,bootindex=1 -device virtio-net-pci,netdev=n";
         } else {
-            // The virtual hardware of VMware.
+            // The virtual hardware of VMware; its pvscsi disk is left out because this firmware cannot start from it.
             let secure = firmware == "uefi-secure";
             let kind = if secure { ".ms" } else { "" };
             std::fs::copy(format!("/usr/share/OVMF/OVMF_VARS_4M{kind}.fd"), path("vars.fd"))?;
             args += if secure { " -machine q35,smm=on -global driver=cfi.pflash01,property=secure,value=on" } else { " -machine q35" };
             args += &format!(" -drive if=pflash,unit=0,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M{kind}.fd \
-                -drive if=pflash,unit=1,format=raw,file={} -device pvscsi,id=scsi -device scsi-hd,bus=scsi.0,drive=disk,bootindex=1 \
+                -drive if=pflash,unit=1,format=raw,file={} -device nvme,serial=1,drive=disk,bootindex=1 \
                 -device vmxnet3,netdev=n", path("vars.fd"));
         }
         let child = Command::new("qemu-system-x86_64").args(args.split_whitespace()).spawn()?;
@@ -192,7 +192,7 @@ impl Vm {
         self.press("ret", false)
     }
 
-    pub fn type_text(&mut self, text: &str) -> Res<()> {
+    fn type_text(&mut self, text: &str) -> Res<()> {
         const SIGNS: &[(&str, &str)] = &[(" ", "spc"), ("-_", "minus"), ("=+", "equal"), (";:", "semicolon"), ("'\"", "apostrophe"), (",<", "comma"),
             (".>", "dot"), ("/?", "slash"), ("\\|", "backslash"), ("1!", "1"), ("2@", "2"), ("3#", "3"), ("4$", "4"), ("5%", "5"), ("7&", "7"), ("8*", "8"), ("9(", "9"), ("0)", "0")];
         for c in text.chars() {

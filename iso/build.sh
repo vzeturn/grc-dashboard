@@ -40,7 +40,7 @@ mkdir -p "$R/usr/share/doc/$NAME" "$R/etc/default"
 "$CI" list "$R" "$NAME" "$VERSION" "$DIST/cargo.json" > "$DIST/$NAME-$VERSION-amd64.cdx.json"
 echo "GRUB_DISTRIBUTOR=\"$NAME $VERSION\"" > "$R/etc/default/grub"
 # Without these the installer finds no disk or network on that hypervisor.
-for driver in vmxnet3 vmw_pvscsi mptspi e1000 e1000e hv_netvsc hv_storvsc virtio_net virtio_blk virtio_scsi ahci; do
+for driver in vmxnet3 vmw_pvscsi mptspi e1000 e1000e hv_netvsc hv_storvsc virtio_net virtio_blk virtio_scsi ahci nvme; do
   chroot $R modinfo -k "$(ls $R/lib/modules)" "$driver" > /dev/null || { echo "Driver $driver is missing in the image" >&2; exit 1; }
 done
 printf '%s   -   https://\\4/\nConsole user: grcadmin   (reset web password: sudo grc-reset-admin)\n\n' "$NAME $VERSION" > $R/etc/issue

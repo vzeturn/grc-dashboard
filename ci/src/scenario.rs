@@ -83,7 +83,7 @@ pub fn run(release: &str, firmware: &str, folder: &str) -> Res<()> {
     vm.remove_iso()?;
     until("the update kept data and session", 60, || expect(&cookies, &["First risk", "Second risk"]).map(|()| true))?;
 
-    vm.type_text("sudo reboot\n")?;
+    vm.answer("grcadmin@grc-dashboard:", "sudo reboot")?;
     until("the machine goes down", 60, || Ok(request(&["-m", "3", &format!("{URL}/")], None)?.0 == 0))?;
     vm.wait(&format!("{product}   -   https://{ADDRESS}/"), 180)?;
     vm.wait("login:", 60)?;
