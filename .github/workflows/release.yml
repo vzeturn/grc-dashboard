@@ -69,8 +69,8 @@ jobs:
           state=$(gh release list --limit 1000 --json tagName,isDraft --jq '.[] | select(.tagName == env.TAG) | .isDraft')
           case "$state" in
             "") ;;
-            true) gh release delete "$TAG" --yes ;;
-            *) echo "::error::$TAG is published already"; exit 1 ;;
+            *false*) echo "::error::$TAG is published already"; exit 1 ;;
+            *) for _ in $state; do gh release delete "$TAG" --yes; done ;;
           esac
           sed "s/@VERSION@/$VERSION/g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" release/* --draft --verify-tag --title "GRC Dashboard $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
@@ -93,7 +93,7 @@ jobs:
         run: |
           gh release download "$TAG" -D dist
           cd dist && sha256sum -c --strict SHA256SUMS
-          for f in *; do gh attestation verify "$f" -R "$GH_REPO" > /dev/null; done
+          for f in *; do gh attestation verify "$f" -R "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" > /dev/null; done
       - name: Install the published ISO in a virtual machine without internet and use it
         run: cargo run -q --locked --release --manifest-path ci/Cargo.toml -- iso dist ${{ matrix.firmware }} pictures
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

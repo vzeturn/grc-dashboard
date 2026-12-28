@@ -29,7 +29,7 @@ pub fn run(program: &str, args: &[&str]) -> Res<String> {
     if out.status.success() { Ok(text) } else { Err(format!("{program}: {text}{}", String::from_utf8_lossy(&out.stderr)).into()) }
 }
 
-const PACKAGES: &[&str] = &["qemu-system-x86", "qemu-utils", "ovmf", "netpbm", "console-setup-linux", "sshpass"];
+const PACKAGES: &[&str] = &["qemu-system-x86", "qemu-utils", "ovmf", "netpbm", "sshpass"];
 
 pub fn prepare() -> Res<()> {
     run("sudo", &["apt-get", "update", "-q"])?;
@@ -60,11 +60,14 @@ pub fn until(what: &str, seconds: u64, mut check: impl FnMut() -> Res<bool>) -> 
     }
 }
 
-/// Pixels of a letter (16 rows of 8) and the letter. The kernel and the BIOS draw the same VGA letters.
+/// Pixels of a letter (16 rows of 8) and the letter, from the source of the kernel; the BIOS draws the same ones.
 fn font() -> Res<HashMap<u128, char>> {
-    let raw = Command::new("gzip").args(["-dc", "/usr/share/consolefonts/Lat15-VGA16.psf.gz"]).output()?.stdout;
-    let start = if raw.starts_with(&[0x36, 0x04]) { 4 } else { 32 };
-    (32..127usize).map(|c| Ok((u128::from_be_bytes(raw[start + c * 16..start + c * 16 + 16].try_into()?), c as u8 as char))).collect()
+    let source = run("curl", &["-sSfL", "--retry", "3", "https://raw.githubusercontent.com/torvalds/linux/v6.8/lib/fonts/font_8x16.c"])?;
+    let raw: Vec<u8> = source.lines().filter_map(|l| u8::from_str_radix(l.strip_prefix("\t0x")?.get(..2)?, 16).ok()).collect();
+    if raw.len() != 4096 {
+        return Err(format!("{} bytes of letters instead of 4096", raw.len()).into());
+    }
+    (32..127usize).map(|c| Ok((u128::from_be_bytes(raw[c * 16..c * 16 + 16].try_into()?), c as u8 as char))).collect()
 }
 
 impl Vm {
@@ -178,7 +181,7 @@ impl Vm {
 
     pub fn type_text(&mut self, text: &str) -> Res<()> {
         const SIGNS: &[(&str, &str)] = &[(" ", "spc"), ("-_", "minus"), ("=+", "equal"), (";:", "semicolon"), ("'\"", "apostrophe"), (",<", "comma"),
-            (".>", "dot"), ("/?", "slash"), ("\\|", "backslash"), ("1!", "1"), ("4$", "4"), ("7&", "7"), ("8*", "8"), ("9(", "9"), ("0)", "0")];
+            (".>", "dot"), ("/?", "slash"), ("\\|", "backslash"), ("1!", "1"), ("2@", "2"), ("3#", "3"), ("4$", "4"), ("5%", "5"), ("7&", "7"), ("8*", "8"), ("9(", "9"), ("0)", "0")];
         for c in text.chars() {
             match SIGNS.iter().find(|(signs, _)| signs.contains(c)) {
                 Some((signs, key)) => self.press(key, signs.len() > 1 && signs.ends_with(c))?,

@@ -35,8 +35,8 @@ pub fn run(release: &str, firmware: &str, folder: &str) -> Res<()> {
     vm.picture("installer-finished")?;
     vm.answer("press Enter to reboot", "")?;
 
-    vm.wait(&format!("https://{ADDRESS}/"), 240)?;
-    vm.wait(&product, 5)?;
+    vm.wait("Console user: grcadmin", 240)?; // the banner of the installed machine, not the end of the installer
+    vm.wait(&format!("{product}   -   https://{ADDRESS}/"), 30)?;
     vm.picture("started-from-disk")?;
     until("the web page answers", 120, || Ok(request(&[&format!("{URL}/")], None)?.0 == 200))?;
     let web = Browser::start(folder)?;
@@ -63,8 +63,11 @@ pub fn run(release: &str, firmware: &str, folder: &str) -> Res<()> {
     vm.picture("backup")?;
     add(&cookies, "Second risk")?;
     expect(&cookies, &["First risk", "Second risk"])?;
-    let restore = documented("Restore")?.replace("grc-20261228-230000.db", "$(ls /var/lib/grc/backups | tail -n 1)");
-    console(&mut vm, 2, &restore)?;
+    let restore = documented("Restore")?;
+    console(&mut vm, 2, &restore)?; // the name in the instructions is no real file: nothing may be lost
+    until("a wrong file name changes nothing", 60, || expect(&cookies, &["First risk", "Second risk"]).map(|()| true))?;
+    let newest = "$(ls /var/lib/grc/backups/*.db | tail -n 1)";
+    console(&mut vm, 4, &restore.replace("/var/lib/grc/backups/grc-YYYYMMDD-HHMMSS.db", newest))?;
     until("the backup is restored", 60, || expect(&cookies, &["First risk"]).map(|()| true))?;
 
     console(&mut vm, 3, &documented("Update")?)?;
@@ -73,7 +76,7 @@ pub fn run(release: &str, firmware: &str, folder: &str) -> Res<()> {
 
     vm.type_text("reboot\n")?;
     until("the machine goes down", 60, || Ok(request(&["-m", "3", &format!("{URL}/")], None)?.0 == 0))?;
-    vm.wait(&format!("https://{ADDRESS}/"), 180)?;
+    vm.wait(&format!("{product}   -   https://{ADDRESS}/"), 180)?;
     vm.wait("login:", 60)?;
     vm.picture("after-restart")?;
     until("everything is there after the restart", 120, || {
@@ -87,7 +90,7 @@ pub fn run(release: &str, firmware: &str, folder: &str) -> Res<()> {
 
 /// Types the commands into the root console and waits until they have ended well.
 fn console(vm: &mut Vm, number: u32, commands: &str) -> Res<()> {
-    let line = format!("clear; {} && echo DONE-$(({number} * 1001))", commands.replace('\n', " && "));
+    let line = format!("clear; {} && echo DONE-$(({number} * 1001))", commands.replace('\n', " ; "));
     vm.answer("root@grc-dashboard:", &line)?;
     vm.wait(&format!("DONE-{}", number * 1001), 120).map(drop)
 }

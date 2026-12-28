@@ -13,7 +13,7 @@ Update of an existing VM, data stays: attach this ISO to the running VM, then `s
 | `grc-dashboard-@VERSION@-amd64.cdx.json` | Everything inside the ISO, with version, licence and source |
 
 ## Tested before publishing
-Exactly this ISO, in virtual machines without internet, on BIOS (virtio) and on UEFI without Secure Boot (the virtual disk and network card of VMware, under QEMU): installation, first sign-in at the web page and the console, a risk entered, backup, restore, update from the ISO, restart. Not tested: ESXi and Hyper-V themselves, real hardware.
+Exactly this ISO, in virtual machines without internet, on BIOS (virtio) and on UEFI without Secure Boot (the virtual disk and network card of VMware, under QEMU): installation, first sign-in at the web page and the console, a risk entered, backup, restore, update from the ISO, restart. Not tested: ESXi and Hyper-V themselves, real hardware, the update from an older version (this is the first release; the update was run onto the same version), a restore on another VM.
 
 ## Known limits
 - **Secure Boot must be off.**

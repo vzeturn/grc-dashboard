@@ -24,19 +24,29 @@ fn beside(file: &Path, ending: &str) -> PathBuf {
     PathBuf::from(format!("{}.{ending}", file.display()))
 }
 
-/// Keeps every present file as *.previous and puts the new one in its place.
+/// Keeps every present file as *.previous and puts the new one in its place. A *.previous that is there already comes from an
+/// interrupted update and is the version that worked, so it stays.
 fn replace(from: &Path, root: &Path) -> Result<()> {
     for (name, folder, mode) in FILES {
         let (to, source) = (root.join(folder).join(name), from.join(name));
         let new = beside(&to, "new");
         fs::copy(&source, &new).with_context(|| format!("{}", source.display()))?;
         fs::set_permissions(&new, fs::Permissions::from_mode(*mode))?;
-        if to.exists() { fs::copy(&to, beside(&to, "previous"))?; }
+        let previous = beside(&to, "previous");
+        if to.exists() && !previous.exists() { fs::copy(&to, previous)?; }
     }
     // Only renames from here on, so that no half-written program is left behind.
     for (name, folder, _) in FILES {
         let to = root.join(folder).join(name);
         fs::rename(beside(&to, "new"), to)?;
+    }
+    Ok(())
+}
+
+fn forget_previous(root: &Path) -> Result<()> {
+    for (name, folder, _) in FILES {
+        let previous = beside(&root.join(folder).join(name), "previous");
+        if previous.exists() { fs::remove_file(previous)?; }
     }
     Ok(())
 }
@@ -75,12 +85,12 @@ pub fn run() -> Result<()> {
     println!("Saving the data before the update:");
     call("runuser", &["-u", "grc", "--", "env", "GRC_DB=/var/lib/grc/grc.db", "/usr/local/bin/grc", "backup", "/var/lib/grc/backups"])?;
     let root = Path::new("/");
-    replace(&from, root)?;
-    if let Err(e) = start() {
+    if let Err(e) = replace(&from, root).and_then(|()| start()) {
         put_back(root)?;
         start().context("the previous version does not start either; see: journalctl -u grc")?;
         bail!("{e:#}. The previous version is running again");
     }
+    forget_previous(root)?;
     let banner = fs::read_to_string("/etc/issue").unwrap_or_default();
     let rest = banner.split_once('\n').map_or("", |(_, rest)| rest);
     fs::write("/etc/issue", format!("{}   -   https://\\4/\n{rest}", crate::PRODUCT))?;
@@ -116,6 +126,19 @@ mod tests {
         assert_eq!(fs::metadata(root.join("usr/local/bin/grc")).unwrap().permissions().mode() & 0o777, 0o755);
         put_back(&root).unwrap();
         assert!(all(&root, "old"));
+    }
+
+    #[test]
+    fn a_second_try_after_an_interruption_still_goes_back_to_the_old_version() {
+        let (iso, root) = setup("again");
+        replace(&iso, &root).unwrap();
+        replace(&iso, &root).unwrap();
+        put_back(&root).unwrap();
+        assert!(all(&root, "old"));
+        replace(&iso, &root).unwrap();
+        forget_previous(&root).unwrap();
+        put_back(&root).unwrap();
+        assert!(all(&root, "new"));
     }
 
     #[test]

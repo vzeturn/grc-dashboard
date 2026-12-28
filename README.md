@@ -10,6 +10,7 @@ A small self-hosted risk register for one site: Rust, SQLite, one binary, and an
    Linux: `sha256sum -c --ignore-missing SHA256SUMS`
 2. **Make a VM:** x86-64, 2 CPU, 2 GB RAM, 20 GB disk (8 GB minimum), BIOS or UEFI. **Turn Secure Boot off.** Boot the ISO and
    answer the questions: disk, name, network, and two passwords that you choose yourself. The chosen disk is erased.
+   The installer has a US keyboard: letters and digits in the passwords avoid surprises.
 3. **First sign-in:** open `https://<ip>/`, accept the warning about the certificate and sign in as `admin`.
 
 **Update an existing VM**, data stays: take a snapshot, attach the ISO of the new version to the running VM, sign in on its
@@ -36,16 +37,23 @@ Names of files and versions: [RELEASE-NAMING.md](https://github.com/vzeturn/kuma
 | Own certificate | replace `/etc/grc/tls/cert.pem` and `key.pem`, then `sudo systemctl restart grc`. Until then browsers warn |
 | OS updates | the VM is offline: point apt at an internal mirror, or install a later ISO on a new VM and restore the backup there |
 
-**Backup:** daily at 23:00 in `/var/lib/grc/backups`, the last 30 are kept. Copy them off the VM. One more, now:
+**Backup:** daily at 23:00 in `/var/lib/grc/backups`, the last 30 are kept. One more, now:
 
     sudo systemctl start grc-backup
     sudo ls -l /var/lib/grc/backups
 
-**Restore** one of them. What the VM holds now is replaced:
+These copies are lost together with the VM, so back up the whole VM in your hypervisor too. To carry them to another machine,
+attach a second virtual disk (`lsblk` shows its name; the first line erases it):
 
-    sudo systemctl stop grc
-    sudo install -o grc -g grc -m 600 /var/lib/grc/backups/grc-20261228-230000.db /var/lib/grc/grc.db
-    sudo rm -f /var/lib/grc/grc.db-wal /var/lib/grc/grc.db-shm
+    sudo mkfs.ext4 -L grcbackup /dev/sdX
+    sudo mount LABEL=grcbackup /mnt && sudo cp /var/lib/grc/backups/*.db /mnt/ ; sudo umount /mnt
+
+**Restore** one of them; put its name in the first line. If the file is missing, nothing is changed. The present data is not
+deleted but kept in `/var/lib/grc` in a folder `before-...`:
+
+    file=/var/lib/grc/backups/grc-YYYYMMDD-HHMMSS.db
+    old=/var/lib/grc/before-$(date +%s)
+    sudo test -s $file && sudo systemctl stop grc && sudo mkdir -m 700 $old && sudo sh -c "mv /var/lib/grc/grc.db* $old/" && sudo install -o grc -g grc -m 600 $file /var/lib/grc/grc.db
     sudo systemctl start grc
 
 ## Build
