@@ -42,4 +42,5 @@ dialog::backdrop{background:#0007}
 .login{max-width:360px;margin:10vh auto;display:flex;flex-direction:column;gap:10px}
 .bar{height:10px;background:var(--bar);border-radius:3px;min-width:2px}
 .muted{color:var(--mute)}
+footer{padding:0 20px 16px;text-align:center;color:var(--mute);font-size:12px}
 @media print{header nav,#who,.tools{display:none}body{background:#fff}}

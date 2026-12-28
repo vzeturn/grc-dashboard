@@ -20,7 +20,7 @@ secret() { # secret <prompt> ; result in $SECRET
 
 say ""
 say "=============================================="
-say "   GRC Risk Dashboard - installer"
+say "   $(head -n 1 /etc/issue | cut -d ' ' -f 1,2): installation"
 say "=============================================="
 udevadm settle
 mapfile -t DISKS < <(lsblk -dpno NAME,TYPE,RO,RM | awk '$2=="disk" && $3==0 && $4==0 && $1 !~ /(zram|ram|fd)/ {print $1}')
@@ -36,7 +36,7 @@ while true; do
 done
 
 while true; do
-  HOST=$(ask "Server name" grc)
+  HOST=$(ask "Server name" grc-dashboard)
   [[ $HOST =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,62})$ ]] && break
   say "Letters, digits and dashes only."
 done
