@@ -57,41 +57,47 @@ pub fn run(release: &str, firmware: &str, folder: &str) -> Res<()> {
 
     vm.answer("login:", "grcadmin")?;
     vm.answer("Password:", CONSOLE)?;
-    vm.answer("grcadmin@grc-dashboard:", "sudo -s")?;
+    vm.answer("grcadmin@grc-dashboard:", "sudo -v")?;
     vm.answer("password for grcadmin", CONSOLE)?;
     console(&mut vm, 1, &documented("Backup")?)?;
+    // A file takes the place of the second disk.
+    let disk = "truncate -s 64M disk ; sudo losetup /dev/loop7 disk ; ";
+    console(&mut vm, 2, &format!("{disk}{}", documented("Copy them")?.replace("/dev/sdX", "/dev/loop7")))?;
     vm.picture("backup")?;
     add(&cookies, "Second risk")?;
     expect(&cookies, &["First risk", "Second risk"])?;
     let restore = documented("Restore")?;
-    console(&mut vm, 2, &restore)?; // the name in the instructions is no real file: nothing may be lost
+    console(&mut vm, 3, &restore)?; // the name in the instructions is no real file: nothing may be lost
     until("a wrong file name changes nothing", 60, || expect(&cookies, &["First risk", "Second risk"]).map(|()| true))?;
-    let newest = "$(ls /var/lib/grc/backups/*.db | tail -n 1)";
+    let newest = "/var/lib/grc/backups/$(sudo ls /var/lib/grc/backups | tail -n 1)";
     console(&mut vm, 4, &restore.replace("/var/lib/grc/backups/grc-YYYYMMDD-HHMMSS.db", newest))?;
     until("the backup is restored", 60, || expect(&cookies, &["First risk"]).map(|()| true))?;
+    let folder_name = "$(sudo ls /var/lib/grc | grep before- | tail -n 1)";
+    console(&mut vm, 5, &documented("Undo")?.replace("before-NUMBER", folder_name))?;
+    until("the restore is undone", 60, || expect(&cookies, &["First risk", "Second risk"]).map(|()| true))?;
 
-    console(&mut vm, 3, &documented("Update")?)?;
+    console(&mut vm, 6, &documented("Update")?)?;
     vm.picture("updated-from-iso")?;
-    until("the update kept data and session", 60, || expect(&cookies, &["First risk"]).map(|()| true))?;
+    until("the update kept data and session", 60, || expect(&cookies, &["First risk", "Second risk"]).map(|()| true))?;
 
-    vm.type_text("reboot\n")?;
+    vm.type_text("sudo reboot\n")?;
     until("the machine goes down", 60, || Ok(request(&["-m", "3", &format!("{URL}/")], None)?.0 == 0))?;
     vm.wait(&format!("{product}   -   https://{ADDRESS}/"), 180)?;
     vm.wait("login:", 60)?;
     vm.picture("after-restart")?;
     until("everything is there after the restart", 120, || {
         sign_in(&cookies)?;
-        expect(&cookies, &["First risk"]).map(|()| true)
+        expect(&cookies, &["First risk", "Second risk"]).map(|()| true)
     })?;
     std::fs::remove_file(cookies)?;
     println!("PASSED {name} {firmware}");
     Ok(())
 }
 
-/// Types the commands into the root console and waits until they have ended well.
+/// Types the commands into the console as the ordinary user and waits until they have ended well.
 fn console(vm: &mut Vm, number: u32, commands: &str) -> Res<()> {
     let line = format!("clear; {} && echo DONE-$(({number} * 1001))", commands.replace('\n', " ; "));
-    vm.answer("root@grc-dashboard:", &line)?;
+    vm.answer("grcadmin@grc-dashboard:", &line)?;
     vm.wait(&format!("DONE-{}", number * 1001), 120).map(drop)
 }
 
@@ -121,5 +127,5 @@ fn documented(title: &str) -> Res<String> {
     let text = std::fs::read_to_string("README.md")?;
     let (_, after) = text.split_once(&format!("**{title}")).ok_or("heading")?;
     let lines = after.lines().skip_while(|l| !l.starts_with("    ")).take_while(|l| l.starts_with("    "));
-    Ok(lines.map(|l| l.split(" #").next().unwrap_or(l).trim().replace("sudo ", "")).collect::<Vec<_>>().join("\n"))
+    Ok(lines.map(|l| l.split(" #").next().unwrap_or(l).trim()).collect::<Vec<_>>().join("\n"))
 }

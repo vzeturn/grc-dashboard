@@ -62,7 +62,7 @@ pub fn until(what: &str, seconds: u64, mut check: impl FnMut() -> Res<bool>) -> 
 
 /// Pixels of a letter (16 rows of 8) and the letter, from the source of the kernel; the BIOS draws the same ones.
 fn font() -> Res<HashMap<u128, char>> {
-    let source = run("curl", &["-sSfL", "--retry", "3", "https://raw.githubusercontent.com/torvalds/linux/v6.8/lib/fonts/font_8x16.c"])?;
+    let source = run("gh", &["api", "-H", "Accept: application/vnd.github.raw", "repos/torvalds/linux/contents/lib/fonts/font_8x16.c?ref=v6.8"])?;
     let raw: Vec<u8> = source.lines().filter_map(|l| u8::from_str_radix(l.strip_prefix("\t0x")?.get(..2)?, 16).ok()).collect();
     if raw.len() != 4096 {
         return Err(format!("{} bytes of letters instead of 4096", raw.len()).into());

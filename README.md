@@ -42,18 +42,27 @@ Names of files and versions: [RELEASE-NAMING.md](https://github.com/vzeturn/kuma
     sudo systemctl start grc-backup
     sudo ls -l /var/lib/grc/backups
 
-These copies are lost together with the VM, so back up the whole VM in your hypervisor too. To carry them to another machine,
-attach a second virtual disk (`lsblk` shows its name; the first line erases it):
+**Copy them off the VM:** they are lost together with it, so back up the whole VM in your hypervisor too. To carry them to
+another machine, attach a second virtual disk (`lsblk` shows its name; the first line erases it):
 
     sudo mkfs.ext4 -L grcbackup /dev/sdX
-    sudo mount LABEL=grcbackup /mnt && sudo cp /var/lib/grc/backups/*.db /mnt/ ; sudo umount /mnt
+    sudo mount LABEL=grcbackup /mnt
+    sudo sh -c "cp /var/lib/grc/backups/*.db /mnt/ && ls -l /mnt && umount /mnt"
 
 **Restore** one of them; put its name in the first line. If the file is missing, nothing is changed. The present data is not
-deleted but kept in `/var/lib/grc` in a folder `before-...`:
+deleted but kept in a folder `before-...`, whose name the last line shows:
 
     file=/var/lib/grc/backups/grc-YYYYMMDD-HHMMSS.db
     old=/var/lib/grc/before-$(date +%s)
-    sudo test -s $file && sudo systemctl stop grc && sudo mkdir -m 700 $old && sudo sh -c "mv /var/lib/grc/grc.db* $old/" && sudo install -o grc -g grc -m 600 $file /var/lib/grc/grc.db
+    sudo test -f $file && sudo install -o grc -g grc -m 600 $file /var/lib/grc/restore.db && sudo systemctl stop grc && sudo mkdir -m 700 $old && sudo sh -c "mv /var/lib/grc/grc.db* $old/" && sudo mv /var/lib/grc/restore.db /var/lib/grc/grc.db
+    sudo systemctl start grc
+    sudo ls /var/lib/grc
+
+**Undo a restore**, with the name of that folder in the first line:
+
+    old=/var/lib/grc/before-NUMBER
+    now=/var/lib/grc/undone-$(date +%s)
+    sudo test -f $old/grc.db && sudo systemctl stop grc && sudo mkdir -m 700 $now && sudo sh -c "mv /var/lib/grc/grc.db* $now/ && mv $old/grc.db* /var/lib/grc/"
     sudo systemctl start grc
 
 ## Build

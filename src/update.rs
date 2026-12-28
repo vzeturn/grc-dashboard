@@ -24,29 +24,49 @@ fn beside(file: &Path, ending: &str) -> PathBuf {
     PathBuf::from(format!("{}.{ending}", file.display()))
 }
 
-/// Keeps every present file as *.previous and puts the new one in its place. A *.previous that is there already comes from an
-/// interrupted update and is the version that worked, so it stays.
-fn replace(from: &Path, root: &Path) -> Result<()> {
-    for (name, folder, mode) in FILES {
-        let (to, source) = (root.join(folder).join(name), from.join(name));
-        let new = beside(&to, "new");
-        fs::copy(&source, &new).with_context(|| format!("{}", source.display()))?;
-        fs::set_permissions(&new, fs::Permissions::from_mode(*mode))?;
-        let previous = beside(&to, "previous");
-        if to.exists() && !previous.exists() { fs::copy(&to, previous)?; }
-    }
-    // Only renames from here on, so that no half-written program is left behind.
+/// The content is on the disk before the caller goes on.
+fn copy(from: &Path, to: &Path) -> Result<()> {
+    fs::copy(from, to).with_context(|| format!("copying {}", from.display()))?;
+    Ok(fs::File::open(to)?.sync_all()?)
+}
+
+fn any(root: &Path, ending: &str) -> bool {
+    FILES.iter().any(|(name, folder, _)| beside(&root.join(folder).join(name), ending).exists())
+}
+
+fn remove(root: &Path, endings: &[&str]) -> Result<()> {
     for (name, folder, _) in FILES {
-        let to = root.join(folder).join(name);
-        fs::rename(beside(&to, "new"), to)?;
+        for ending in endings {
+            let file = beside(&root.join(folder).join(name), ending);
+            if file.exists() { fs::remove_file(file)?; }
+        }
     }
     Ok(())
 }
 
-fn forget_previous(root: &Path) -> Result<()> {
+/// Puts the new files beside the present ones and keeps the present ones as *.previous; nothing in use changes. A *.previous that
+/// is there already comes from an interrupted update and is the version that worked, so it stays. It gets this name only when
+/// it is complete.
+fn prepare(from: &Path, root: &Path) -> Result<()> {
+    for (name, folder, mode) in FILES {
+        let to = root.join(folder).join(name);
+        let new = beside(&to, "new");
+        copy(&from.join(name), &new)?;
+        fs::set_permissions(&new, fs::Permissions::from_mode(*mode))?;
+        let (previous, half) = (beside(&to, "previous"), beside(&to, "previous-half"));
+        if to.exists() && !previous.exists() {
+            copy(&to, &half)?;
+            fs::rename(half, previous)?;
+        }
+    }
+    Ok(())
+}
+
+/// Only renames, so that no half-written program is ever in use.
+fn swap(root: &Path) -> Result<()> {
     for (name, folder, _) in FILES {
-        let previous = beside(&root.join(folder).join(name), "previous");
-        if previous.exists() { fs::remove_file(previous)?; }
+        let to = root.join(folder).join(name);
+        fs::rename(beside(&to, "new"), to)?;
     }
     Ok(())
 }
@@ -56,7 +76,16 @@ fn put_back(root: &Path) -> Result<()> {
         let to = root.join(folder).join(name);
         if beside(&to, "previous").exists() { fs::rename(beside(&to, "previous"), to)?; }
     }
-    Ok(())
+    remove(root, &["new"])
+}
+
+/// The running service was started from the program that is installed now, so an interrupted update had got as far as that.
+fn installed_program_runs() -> bool {
+    let pid = Command::new("systemctl").args(["show", "-p", "MainPID", "--value", "grc.service"]).output();
+    let pid = pid.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    // The kernel adds "(deleted)" to the name of a program that was replaced after its start.
+    fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| exe == Path::new("/usr/local/bin/grc"))
+        && std::net::TcpStream::connect("127.0.0.1:443").is_ok()
 }
 
 /// The service answers on its port and is still the same process ten seconds later.
@@ -85,12 +114,18 @@ pub fn run() -> Result<()> {
     println!("Saving the data before the update:");
     call("runuser", &["-u", "grc", "--", "env", "GRC_DB=/var/lib/grc/grc.db", "/usr/local/bin/grc", "backup", "/var/lib/grc/backups"])?;
     let root = Path::new("/");
-    if let Err(e) = replace(&from, root).and_then(|()| start()) {
+    if any(root, "previous") && !any(root, "new") && installed_program_runs() { remove(root, &["previous"])?; }
+    let interrupted = any(root, "previous");
+    if let Err(e) = prepare(&from, root) {
+        if !interrupted { remove(root, &["new", "previous", "previous-half"])?; }
+        bail!("{e:#}. The installed version was not changed");
+    }
+    if let Err(e) = swap(root).and_then(|()| start()) {
         put_back(root)?;
         start().context("the previous version does not start either; see: journalctl -u grc")?;
         bail!("{e:#}. The previous version is running again");
     }
-    forget_previous(root)?;
+    remove(root, &["previous", "previous-half"])?;
     let banner = fs::read_to_string("/etc/issue").unwrap_or_default();
     let rest = banner.split_once('\n').map_or("", |(_, rest)| rest);
     fs::write("/etc/issue", format!("{}   -   https://\\4/\n{rest}", crate::PRODUCT))?;
@@ -121,7 +156,8 @@ mod tests {
     #[test]
     fn new_files_replace_the_old_ones_and_go_back() {
         let (iso, root) = setup("replace");
-        replace(&iso, &root).unwrap();
+        prepare(&iso, &root).unwrap();
+        swap(&root).unwrap();
         assert!(all(&root, "new"));
         assert_eq!(fs::metadata(root.join("usr/local/bin/grc")).unwrap().permissions().mode() & 0o777, 0o755);
         put_back(&root).unwrap();
@@ -131,12 +167,15 @@ mod tests {
     #[test]
     fn a_second_try_after_an_interruption_still_goes_back_to_the_old_version() {
         let (iso, root) = setup("again");
-        replace(&iso, &root).unwrap();
-        replace(&iso, &root).unwrap();
+        prepare(&iso, &root).unwrap();
+        swap(&root).unwrap();
+        prepare(&iso, &root).unwrap();
+        swap(&root).unwrap();
         put_back(&root).unwrap();
         assert!(all(&root, "old"));
-        replace(&iso, &root).unwrap();
-        forget_previous(&root).unwrap();
+        prepare(&iso, &root).unwrap();
+        swap(&root).unwrap();
+        remove(&root, &["previous"]).unwrap();
         put_back(&root).unwrap();
         assert!(all(&root, "new"));
     }
@@ -145,7 +184,29 @@ mod tests {
     fn an_incomplete_iso_changes_nothing() {
         let (iso, root) = setup("incomplete");
         fs::remove_file(iso.join("grc-backup.timer")).unwrap();
-        assert!(replace(&iso, &root).is_err());
+        assert!(prepare(&iso, &root).is_err());
         assert!(all(&root, "old"));
+    }
+
+    #[test]
+    fn a_half_written_copy_of_the_old_program_is_never_put_back() {
+        let (iso, root) = setup("half");
+        fs::write(root.join("usr/local/bin/grc.previous-half"), "ol").unwrap();
+        put_back(&root).unwrap();
+        assert!(all(&root, "old"));
+        prepare(&iso, &root).unwrap();
+        swap(&root).unwrap();
+        put_back(&root).unwrap();
+        assert!(all(&root, "old") && !any(&root, "new") && !any(&root, "previous"));
+    }
+
+    #[test]
+    fn a_failure_halfway_through_the_renames_goes_back_completely() {
+        let (iso, root) = setup("halfway");
+        prepare(&iso, &root).unwrap();
+        fs::remove_file(root.join("etc/systemd/system/grc.service.new")).unwrap();
+        assert!(swap(&root).is_err());
+        put_back(&root).unwrap();
+        assert!(all(&root, "old") && !any(&root, "new"));
     }
 }
