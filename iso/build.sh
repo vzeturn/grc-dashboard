@@ -47,8 +47,10 @@ printf '%s   -   https://\\4/\nConsole user: grcadmin   (reset web password: sud
 chroot $R apt-get clean
 # nothing from the build host may end up in the image
 ln -sfn ../run/systemd/resolve/stub-resolv.conf "${R:?}/etc/resolv.conf"
-: > "${R:?}/etc/machine-id"
-find "${R:?}/var/log" -type f -exec truncate -s 0 {} +
+# Nothing that must be unique per machine may be in the image: with the same id two machines get the same address from DHCP.
+rm -f "${R:?}/var/lib/dbus/machine-id" "$R/var/lib/systemd/random-seed"
+: > "$R/etc/machine-id"
+find "$R/var/log" -type f -exec truncate -s 0 {} +
 
 # A fresh image directory on every run
 I=$(mktemp -d /var/tmp/grc-iso/image.XXXXXX); chmod 755 "$I"
