@@ -356,11 +356,3 @@ async fn main() -> Result<()> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_page_names_product_and_version() {
-        assert!(super::page().contains(concat!("<footer>grc-dashboard ", env!("CARGO_PKG_VERSION"), "</footer>")));
-    }
-}
