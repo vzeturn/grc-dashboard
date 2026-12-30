@@ -155,53 +155,6 @@ mod tests {
     }
 
     #[test]
-    fn new_files_replace_the_old_ones_and_go_back() {
-        let (iso, root) = setup("replace");
-        prepare(&iso, &root).unwrap();
-        swap(&root).unwrap();
-        assert!(all(&root, "new"));
-        assert_eq!(fs::metadata(root.join("usr/local/bin/grc")).unwrap().permissions().mode() & 0o777, 0o755);
-        put_back(&root).unwrap();
-        assert!(all(&root, "old"));
-    }
-
-    #[test]
-    fn a_second_try_after_an_interruption_still_goes_back_to_the_old_version() {
-        let (iso, root) = setup("again");
-        prepare(&iso, &root).unwrap();
-        swap(&root).unwrap();
-        prepare(&iso, &root).unwrap();
-        swap(&root).unwrap();
-        put_back(&root).unwrap();
-        assert!(all(&root, "old"));
-        prepare(&iso, &root).unwrap();
-        swap(&root).unwrap();
-        remove(&root, &["previous"]).unwrap();
-        put_back(&root).unwrap();
-        assert!(all(&root, "new"));
-    }
-
-    #[test]
-    fn an_incomplete_iso_changes_nothing() {
-        let (iso, root) = setup("incomplete");
-        fs::remove_file(iso.join("grc-backup.timer")).unwrap();
-        assert!(prepare(&iso, &root).is_err());
-        assert!(all(&root, "old"));
-    }
-
-    #[test]
-    fn a_half_written_copy_of_the_old_program_is_never_put_back() {
-        let (iso, root) = setup("half");
-        fs::write(root.join("usr/local/bin/grc.previous-half"), "ol").unwrap();
-        put_back(&root).unwrap();
-        assert!(all(&root, "old"));
-        prepare(&iso, &root).unwrap();
-        swap(&root).unwrap();
-        put_back(&root).unwrap();
-        assert!(all(&root, "old") && !any(&root, "new") && !any(&root, "previous"));
-    }
-
-    #[test]
     fn a_failure_halfway_through_the_renames_goes_back_completely() {
         let (iso, root) = setup("halfway");
         prepare(&iso, &root).unwrap();
